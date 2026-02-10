@@ -107,6 +107,35 @@ async def on_ready() -> None:
     except Exception as e:
         print(f"❌ Erro ao sincronizar comandos: {e}")
 
+
+@bot.tree.command(name="sync", description="Força sincronização dos comandos (admin)")
+@app_commands.checks.has_permissions(administrator=True)
+async def sync(interaction: discord.Interaction) -> None:
+    """
+    Força a sincronização dos comandos de aplicação com o Discord.
+    Apenas administradores podem executar este comando.
+    """
+    try:
+        await bot.tree.sync()
+        await interaction.response.send_message("✅ Comandos sincronizados com sucesso", ephemeral=True)
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Erro ao sincronizar: {e}", ephemeral=True)
+
+
+# Comando de texto legacy para forçar sincronização rapidamente (!sync)
+@bot.command(name="sync")
+@commands.has_permissions(administrator=True)
+async def sync_text(ctx: commands.Context) -> None:
+    """
+    Comando de texto para forçar a sincronização dos comandos de aplicação.
+    Use em um canal de texto do servidor como administrador: `!sync`
+    """
+    try:
+        await bot.tree.sync()
+        await ctx.send("✅ Comandos sincronizados com sucesso (global).")
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao sincronizar: {e}")
+
 # ============= COMANDOS DE PRODUTOS =============
 
 @bot.tree.command(name="adicionar_produto", description="Adiciona um novo produto ao catálogo")
@@ -273,6 +302,67 @@ async def deletar_produto(interaction: discord.Interaction, produto_id: str) -> 
     salvar_dados(dados)
     
     await interaction.response.send_message(f"✅ Produto **{nome_produto}** deletado com sucesso")
+# ============= COMANDOS DE EDIÇÃO POR NOME =============
+
+@bot.tree.command(name="editar_por_nome", description="Busca um produto pelo nome e permite editá-lo")
+@app_commands.describe(nome="Nome completo ou parcial do produto")
+async def editar_por_nome(interaction: discord.Interaction, nome: str) -> None:
+    """
+    Busca produtos pelo nome (case-insensitive). Se houver um único resultado
+    abre diretamente uma modal para edição; se houver múltiplos resultados
+    apresenta botões para o usuário escolher qual editar.
+    Apenas administradores podem usar este comando.
+    """
+    if not await verificar_admin(interaction):
+        await interaction.response.send_message("❌ Apenas administradores podem editar produtos", ephemeral=True)
+        return
+
+    dados = carregar_dados()
+    matches = [(pid, p) for pid, p in dados["produtos"].items() if nome.lower() in p.get("nome", "").lower()]
+
+    if not matches:
+        await interaction.response.send_message("❌ Nenhum produto encontrado com esse nome", ephemeral=True)
+        return
+
+    # Se apenas um produto encontrado, abrir modal de edição
+    if len(matches) == 1:
+        pid, produto = matches[0]
+        modal = EditProductModal(pid, produto)
+        await interaction.response.send_modal(modal)
+        return
+
+    # Se múltiplos resultados, mostrar opções como botões
+    class EditSelectButton(discord.ui.Button):
+        def __init__(self, produto_id: str, nome_label: str) -> None:
+            label = f"{nome_label[:60]}"
+            super().__init__(label=label, style=discord.ButtonStyle.primary)
+            self.produto_id = produto_id
+
+        async def callback(self, interaction: discord.Interaction) -> None:
+            dados_local = carregar_dados()
+            if self.produto_id not in dados_local["produtos"]:
+                await interaction.response.send_message("❌ Produto não encontrado", ephemeral=True)
+                return
+            produto_local = dados_local["produtos"][self.produto_id]
+            modal = EditProductModal(self.produto_id, produto_local)
+            await interaction.response.send_modal(modal)
+
+    class EditSelectView(discord.ui.View):
+        def __init__(self, matches_list):
+            super().__init__(timeout=120)
+            for pid, prod in matches_list[:10]:
+                self.add_item(EditSelectButton(pid, prod.get("nome", "")))
+
+    embed = Embed(
+        title="🔎 Produtos encontrados",
+        description=f"Foram encontrados {len(matches)} produtos. Selecione qual deseja editar:",
+        color=Color.blue()
+    )
+    for pid, prod in matches[:10]:
+        embed.add_field(name=f"{prod.get('nome', '')} (ID: {pid})", value=prod.get("descricao", "-"), inline=False)
+
+    view = EditSelectView(matches)
+    await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
 # ============= COMANDOS DE CUPONS =============
 
@@ -1121,6 +1211,53 @@ class ModalCupom(discord.ui.Modal, title="Aplicar Cupom"):
         )
         
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+# Modal para edição de produto (usado por /editar_por_nome)
+class EditProductModal(discord.ui.Modal):
+    """
+    Modal dinâmica para editar um produto específico.
+    Campos: nome, preco e estoque.
+    """
+    def __init__(self, produto_id: str, produto: dict) -> None:
+        super().__init__(title="Editar Produto")
+        self.produto_id = produto_id
+        self.produto = produto
+
+        # Campos do modal
+        self.nome = discord.ui.TextInput(label="Nome", default=produto.get("nome", ""), max_length=100)
+        self.preco = discord.ui.TextInput(label="Preço (ex: 19.99)", default=str(produto.get("preco", "0")))
+        self.estoque = discord.ui.TextInput(label="Estoque (ex: 10)", default=str(produto.get("estoque", 0)))
+
+        self.add_item(self.nome)
+        self.add_item(self.preco)
+        self.add_item(self.estoque)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        dados = carregar_dados()
+        if self.produto_id not in dados["produtos"]:
+            await interaction.response.send_message("❌ Produto não encontrado", ephemeral=True)
+            return
+
+        # Validar e aplicar alterações
+        novo_nome = self.nome.value.strip()
+        try:
+            novo_preco = float(self.preco.value.replace(",", "."))
+        except Exception:
+            await interaction.response.send_message("❌ Preço inválido. Use um número, ex: 19.99", ephemeral=True)
+            return
+        try:
+            novo_estoque = int(float(self.estoque.value))
+        except Exception:
+            await interaction.response.send_message("❌ Estoque inválido. Use um número inteiro.", ephemeral=True)
+            return
+
+        produto = dados["produtos"][self.produto_id]
+        produto["nome"] = novo_nome
+        produto["preco"] = novo_preco
+        produto["estoque"] = novo_estoque
+        salvar_dados(dados)
+
+        await interaction.response.send_message(f"✅ Produto **{produto['nome']}** atualizado com sucesso", ephemeral=True)
 
 # ============= FUNÇÕES AUXILIARES =============
 
