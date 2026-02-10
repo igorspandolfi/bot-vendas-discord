@@ -1,0 +1,78 @@
+# Variáveis de Ambiente
+.env
+.env.local
+.env.*.local
+
+# Banco de Dados
+vendas_data.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Ambientes Virtuais
+venv/
+ENV/
+env/
+.venv/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# Cache
+.cache/
+.pytest_cache/
+
+# Pasta temporária (se criar)
+temp/
+tmp/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+
+# Node (se aplicável)
+node_modules/
+npm-debug.log
+
+# Arquivos sensíveis
+*.pem
+*.key
+secrets.txt
+
+# Arquivos de teste locais
+test_*.json
+debug_*.json

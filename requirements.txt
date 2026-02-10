@@ -1,0 +1,10 @@
+# Dependências do Bot de Vendas Discord
+# Instale com: pip install -r requirements.txt
+
+# Discord.py - Biblioteca para interação com Discord
+discord.py==2.3.2
+
+# python-dotenv - Para carregar variáveis de ambiente do arquivo .env
+python-dotenv==1.0.0
+
+# Versão mínima de Python: 3.9
